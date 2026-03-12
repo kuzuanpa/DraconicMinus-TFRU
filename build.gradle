@@ -11,20 +11,23 @@ buildscript {
         }
     }
     dependencies {
-        classpath('com.anatawa12.forge:ForgeGradle:1.2-1.0.+') {
+        classpath('com.anatawa12.forge:ForgeGradle:1.2-1.1.+') {
             changing = true
         }
     }
 }
 
+plugins {
+    id 'maven-publish'
+}
 apply plugin: 'forge'
 
 sourceCompatibility = '1.8'
 targetCompatibility = '1.8'
 
-version = "1.3"
+version = "1.4"
 group= "com.yourname.modid"
-archivesBaseName = "DraconicMinus"
+archivesBaseName = "DraconicMinus-TFRU"
 
 repositories {
     mavenCentral()
@@ -63,4 +66,32 @@ dependencies {
     implementation "codechicken:CodeChickenLib:1.7.10-1.1.3.140:dev"
     implementation "codechicken:CodeChickenCore:1.7.10-1.0.7.47:dev"
     implementation "codechicken:NotEnoughItems:1.7.10-1.0.5.120:dev"
+}
+
+// This task creates a .jar file containing a deobfuscated version of this mod, for other developers to use in a development environment.
+task devJar(type: Jar) {
+    classifier = "dev"
+    from sourceSets.main.output
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            groupId = 'cn.kuzuanpa'
+            artifactId = 'DraconicMinus-TFRU'
+            // Add any other artifacts here that you would like to publish!
+            artifact(jar) {
+                builtBy build
+            }
+            artifact(devJar) {
+                builtBy devJar
+            }
+        }
+    }
+
+    // This block selects the repositories you want to publish to.
+    repositories {
+        // Add the repositories you want to publish to here.
+        mavenLocal()
+    }
 }
