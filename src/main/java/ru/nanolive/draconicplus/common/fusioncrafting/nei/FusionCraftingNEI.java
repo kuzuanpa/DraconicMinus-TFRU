@@ -15,13 +15,13 @@ import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.inventory.GuiContainer;
-import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 import ru.nanolive.draconicplus.common.fusioncrafting.FusionRecipeAPI;
 import ru.nanolive.draconicplus.common.fusioncrafting.IFusionRecipe;
+import ru.nanolive.draconicplus.common.fusioncrafting.ITransactionalFusionRecipe;
 import ru.nanolive.draconicplus.common.fusioncrafting.OreDictHelper;
 import ru.nanolive.draconicplus.common.fusioncrafting.client.gui.GuiFusionCraftingCore;
 
@@ -43,11 +43,15 @@ public class FusionCraftingNEI extends TemplateRecipeHandler {
         private int x;
         private int y;
 
+        private final IFusionRecipe source;
+
         public CachedCompression(IFusionRecipe recipe) {
+            this.source = recipe;
+            List ingredients = recipe.getRecipeIngredients();
             this.ingred = new PositionedStack(recipe.getRecipeCatalyst(), 74, 27);
             this.result = new PositionedStack(recipe.getRecipeOutput(recipe.getRecipeCatalyst()), 74, 68);
             ingredList.add(new PositionedStack(recipe.getRecipeCatalyst(), 74, 27));
-            int size = recipe.getRecipeIngredients().size();
+            int size = ingredients.size();
             int j = size%2;
             if(j != 0)
             	count = (size/2)+1;
@@ -56,8 +60,8 @@ public class FusionCraftingNEI extends TemplateRecipeHandler {
         	int times = 0;
         	
         	
-            for (int i = 0; i < recipe.getRecipeIngredients().size(); i++) {
-            	Object o = recipe.getRecipeIngredients().get(i);
+            for (int i = 0; i < ingredients.size(); i++) {
+                Object o = ingredients.get(i);
             	if(o == null)
             		continue;
             	
@@ -85,7 +89,7 @@ public class FusionCraftingNEI extends TemplateRecipeHandler {
                 
             }
             
-            this.cost = recipe.getIngredientEnergyCost()*recipe.getRecipeIngredients().size();
+            this.cost = recipe.getIngredientEnergyCost()*ingredients.size();
             this.tier = recipe.getRecipeTier();
         }
 
@@ -180,7 +184,17 @@ public class FusionCraftingNEI extends TemplateRecipeHandler {
     @Override
     public void loadUsageRecipes(ItemStack ingredient) {
         for (IFusionRecipe recipe : FusionRecipeAPI.getRecipes()) {
-            if(safeOre(recipe) && ingredient.isItemEqual(recipe.getRecipeCatalyst())){
+            if (!safeOre(recipe)) continue;
+            boolean used = ingredient.isItemEqual(recipe.getRecipeCatalyst());
+            if (!used && recipe instanceof ITransactionalFusionRecipe) {
+                for (Object part : recipe.getRecipeIngredients()) {
+                    if (part instanceof ItemStack && ingredient.isItemEqual((ItemStack) part)) {
+                        used = true;
+                        break;
+                    }
+                }
+            }
+            if (used) {
                 CachedCompression r = new CachedCompression(recipe);
                 arecipes.add(r);
             }
@@ -222,7 +236,12 @@ public class FusionCraftingNEI extends TemplateRecipeHandler {
         }
         }
         
-        WorldClient world = Minecraft.getMinecraft().theWorld;
+        CachedCompression cached = (CachedCompression) arecipes.get(recipe);
+        if (cached.source instanceof ITransactionalFusionRecipe) {
+            GuiDraw.drawStringC(((ITransactionalFusionRecipe) cached.source).description(), 83, 16, 0x603080);
+            GuiDraw.drawStringC("T" + cached.tier + " " + cached.source.getIngredientEnergyCost() + " RF × "
+                    + cached.source.getRecipeIngredients().size(), 83, 52, 0x304090);
+        }
                 
         GuiDraw.drawStringC(EnumChatFormatting.BLUE + StatCollector.translateToLocal("info.energyCost.txt"), 83, 90, 0);
         GuiDraw.drawStringC(EnumChatFormatting.AQUA + "" + ((CachedCompression)arecipes.get(recipe)).getCost() + "RF", 83, 100, 0);

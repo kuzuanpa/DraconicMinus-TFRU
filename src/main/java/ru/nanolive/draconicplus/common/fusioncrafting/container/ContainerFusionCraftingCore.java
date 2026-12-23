@@ -27,7 +27,9 @@ public class ContainerFusionCraftingCore extends ContainerDPBase<TileFusionCraft
 //		}
 
         addPlayerSlots(10, 116);
-		addSlotToContainer(new Slot(tile, 0, 82, 26));
+		addSlotToContainer(new Slot(tile, 0, 82, 26) {
+            @Override public boolean canTakeStack(EntityPlayer player) { return !tile.isInventoryLocked(); }
+        });
         addSlotToContainer(new OutputSlot(tile, 1, 82, 70));
 	}
 
@@ -39,7 +41,8 @@ public class ContainerFusionCraftingCore extends ContainerDPBase<TileFusionCraft
 
 	@Override
 	public ItemStack transferStackInSlot(EntityPlayer player, int i) {
-		Slot slot = getSlot(i);
+		if (tile.isInventoryLocked()) return null;
+        Slot slot = getSlot(i);
 
 		if (slot != null && slot.getHasStack())
 		{
@@ -50,7 +53,7 @@ public class ContainerFusionCraftingCore extends ContainerDPBase<TileFusionCraft
 				if (!mergeItemStack(stack, 0, 36, false)){
 					return null;
 				}
-			}else if (!tile.isItemValidForSlot(0, stack) || !mergeItemStack(stack, 36, 36 + tile.getSizeInventory(), false)){
+			}else if (!tile.isItemValidForSlot(0, stack) || !mergeItemStack(stack, 36, 37, false)){
 				return null;
 			}
 
@@ -73,6 +76,8 @@ public class ContainerFusionCraftingCore extends ContainerDPBase<TileFusionCraft
         public OutputSlot(IInventory inventoryIn, int index, int xPosition, int yPosition) {
             super(inventoryIn, index, xPosition, yPosition);
         }
+
+        @Override public boolean canTakeStack(EntityPlayer player) { return !tile.isInventoryLocked(); }
 
         @Override
         public boolean isItemValid(@Nullable ItemStack stack) {

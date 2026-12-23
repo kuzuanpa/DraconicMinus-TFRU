@@ -35,6 +35,8 @@ public class TileInventoryBase extends TileEntity implements IInventory {
 
     }
 
+    public boolean isInventoryLocked() { return false; }
+
     protected void setInventorySize(int size) {
         inventoryStacks = new ItemStack[size];
     }
@@ -51,6 +53,7 @@ public class TileInventoryBase extends TileEntity implements IInventory {
 
     @Override
     public ItemStack decrStackSize(int index, int count) {
+        if (isInventoryLocked()) return null;
         ItemStack itemstack = getStackInSlot(index);
 
         if (itemstack != null) {
@@ -68,6 +71,7 @@ public class TileInventoryBase extends TileEntity implements IInventory {
     
 	@Override
 	public ItemStack getStackInSlotOnClosing(int index) {
+        if (isInventoryLocked()) return null;
         ItemStack item = getStackInSlot(index);
 
         if (item != null) {
@@ -79,7 +83,7 @@ public class TileInventoryBase extends TileEntity implements IInventory {
 
     @Override
     public void setInventorySlotContents(int index, ItemStack stack) {
-        if (index < 0 || index >= inventoryStacks.length){
+        if (isInventoryLocked() || index < 0 || index >= inventoryStacks.length){
             return;
         }
 
@@ -219,7 +223,7 @@ public class TileInventoryBase extends TileEntity implements IInventory {
 
     @Override
     public boolean isItemValidForSlot(int index, ItemStack stack) {
-        return true;
+        return !isInventoryLocked();
     }
 
 	@Override

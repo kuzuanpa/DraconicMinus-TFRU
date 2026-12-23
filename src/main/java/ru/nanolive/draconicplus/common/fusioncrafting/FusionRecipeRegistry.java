@@ -2,6 +2,7 @@ package ru.nanolive.draconicplus.common.fusioncrafting;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
+import ru.nanolive.draconicplus.common.fusioncrafting.tiles.TileFusionCraftingCore;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,21 @@ public class FusionRecipeRegistry implements FusionRegistry {
 
     //endregion
 
+    public boolean contains(IFusionRecipe recipe) {
+        return REGISTRY.contains(recipe);
+    }
+
+    public String mismatch(IFusionCraftingInventory inventory) {
+        if (inventory.getStackInCore(0) == null) return null;
+        for (IFusionRecipe recipe : REGISTRY) {
+            if (recipe instanceof ITransactionalFusionRecipe) {
+                String hint = ((ITransactionalFusionRecipe) recipe).mismatch(inventory);
+                if (hint != null) return hint;
+            }
+        }
+        return null;
+    }
+
     public IFusionRecipe findRecipeForCatalyst(ItemStack catalyst) {
         if (catalyst == null){
             return null;
@@ -53,6 +69,7 @@ public class FusionRecipeRegistry implements FusionRegistry {
             return null;
         }
 
+        if (inventory instanceof TileFusionCraftingCore) TileFusionCraftingCore.updateInjectors(world, corePos);
         for (IFusionRecipe recipe : REGISTRY) {
             if (recipe.matches(inventory, world, corePos)) {
                 return recipe;

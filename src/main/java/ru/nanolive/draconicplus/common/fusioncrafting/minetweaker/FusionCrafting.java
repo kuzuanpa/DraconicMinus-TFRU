@@ -15,6 +15,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraftforge.oredict.OreDictionary;
 import ru.nanolive.draconicplus.common.fusioncrafting.FusionRecipeAPI;
 import ru.nanolive.draconicplus.common.fusioncrafting.IFusionRecipe;
+import ru.nanolive.draconicplus.common.fusioncrafting.ITransactionalFusionRecipe;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenMethod;
 import static ru.nanolive.draconicplus.common.fusioncrafting.RecipeManager.*;
@@ -164,6 +165,8 @@ public class FusionCrafting {
 			public void undo() {
                 List<IFusionRecipe> removal = new ArrayList<>();
                 for (IFusionRecipe recipe : FusionRecipeAPI.getRecipes()) {
+                    // Output-only scripts cannot distinguish an upgrade from creation of the base item.
+                    if (recipe instanceof ITransactionalFusionRecipe) continue;
                     if (matchesForRemoval(out, recipe.getRecipeOutput(recipe.getRecipeCatalyst()))) {
                         removal.add(recipe);
                     }
@@ -183,6 +186,8 @@ public class FusionCrafting {
             public void apply() {
                 List<IFusionRecipe> removal = new ArrayList<>();
                 for (IFusionRecipe recipe : FusionRecipeAPI.getRecipes()) {
+                    // Output-only scripts cannot distinguish an upgrade from creation of the base item.
+                    if (recipe instanceof ITransactionalFusionRecipe) continue;
                     if (matchesForRemoval(obj, recipe.getRecipeOutput(recipe.getRecipeCatalyst()))) {
                         removal.add(recipe);
                     }

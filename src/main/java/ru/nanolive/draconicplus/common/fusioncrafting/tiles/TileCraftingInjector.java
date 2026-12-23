@@ -11,6 +11,7 @@ import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.util.ForgeDirection;
+import ru.nanolive.draconicplus.common.blocks.DraconicBlocks;
 import ru.nanolive.draconicplus.common.fusioncrafting.BlockPos;
 import ru.nanolive.draconicplus.common.fusioncrafting.ICraftingInjector;
 import ru.nanolive.draconicplus.common.fusioncrafting.IFusionCraftingInventory;
@@ -25,6 +26,46 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
     public final SyncableByte facing = new SyncableByte((byte)0, true, false, true);
     private final SyncableLong energy = new SyncableLong(0, true, false);
     public IFusionCraftingInventory currentCraftingInventory = null;
+
+    private TileFusionCraftingCore owner;
+
+    boolean lock(TileFusionCraftingCore core) {
+        if (owner != null || currentCraftingInventory != core || worldObj.isRemote) return false;
+        owner = core;
+        energy.value = 0;
+        markDirty();
+        return true;
+    }
+
+    boolean lockedBy(TileFusionCraftingCore core) {
+        return owner == core && currentCraftingInventory == core;
+    }
+
+    void release(TileFusionCraftingCore core) {
+        if (owner != core) return;
+        energy.value = 0;
+        currentCraftingInventory = null;
+        owner = null;
+        if (!isInvalid() && worldObj.blockExists(xCoord, yCoord, zCoord)) {
+            markDirty();
+            worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
+        }
+    }
+
+    @Override
+    public boolean isInventoryLocked() { return owner != null; }
+
+    @Override
+    public void onChunkUnload() {
+        if (owner != null) owner.invalidateCrafting();
+        super.onChunkUnload();
+    }
+
+    @Override
+    public void invalidate() {
+        if (owner != null) owner.invalidateCrafting();
+        super.invalidate();
+    }
 
     public TileCraftingInjector(){
         this.setInventorySize(1);
@@ -55,7 +96,7 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
         validateCraftingInventory();
         if (currentCraftingInventory != null){
             long maxRFPerTick = currentCraftingInventory.getEnergyCost() / 300;
-            long maxAccept = Math.min(maxReceive, Math.min(currentCraftingInventory.getEnergyCost() - energy.value, maxRFPerTick));
+            long maxAccept = Math.max(0, Math.min(maxReceive, Math.min(currentCraftingInventory.getEnergyCost() - energy.value, maxRFPerTick)));
 
             if (!simulate){
                 energy.value += maxAccept;
@@ -68,7 +109,7 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
 
     @Override
     public int getEnergyStored(ForgeDirection from) {
-        return (int) energy.value;
+        return (int) Math.min(Integer.MAX_VALUE, energy.value);
     }
     public long getEnergyStored() {
         return energy.value;
@@ -76,7 +117,7 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
 
     @Override
     public int getMaxEnergyStored(ForgeDirection from) {
-        return ((int) (currentCraftingInventory==null?0:currentCraftingInventory.getEnergyCost()));
+        return (int) Math.min(Integer.MAX_VALUE, getEnergyRequired());
     }
 
     @Override
@@ -90,7 +131,10 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
 
     @Override
     public int getPedestalTier() {
-    	return this.blockMetadata;
+        if (worldObj == null || !worldObj.blockExists(xCoord, yCoord, zCoord) || worldObj.getBlock(xCoord, yCoord, zCoord) != DraconicBlocks.craftingInjector
+                || worldObj.getTileEntity(xCoord, yCoord, zCoord) != this) return -1;
+        int tier = worldObj.getBlockMetadata(xCoord, yCoord, zCoord);
+        return tier >= 0 && tier <= 3 ? tier : -1;
     }
 
     @Override
@@ -105,7 +149,7 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
 
     @Override
     public boolean setCraftingInventory(IFusionCraftingInventory craftingInventory) {
-        if (validateCraftingInventory() && !worldObj.isRemote) {
+        if (owner != null || (validateCraftingInventory() && !worldObj.isRemote)) {
             return false;
         }
         currentCraftingInventory = craftingInventory;
@@ -143,7 +187,7 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
 
     @Override
     public void onCraft() {
-        if (currentCraftingInventory != null){
+        if (owner == null && currentCraftingInventory != null){
             energy.value = 0;
         }
     }
@@ -152,17 +196,17 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
 
 	@Override
 	public int[] getAccessibleSlotsFromSide(int side) {
-		return new int[]{0};
+		return isInventoryLocked() ? new int[0] : new int[]{0};
 	}
     
     @Override
     public boolean canInsertItem(int index, ItemStack itemStackIn, int direction) {
-        return true;
+        return !isInventoryLocked();
     }
 
     @Override
     public boolean canExtractItem(int index, ItemStack stack, int direction) {
-        return true;
+        return !isInventoryLocked();
     }
     
     @Override
@@ -177,7 +221,7 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
 			
 	        facing.value = nbttagcompound.getByte("Facing");
 	        blockMetadata = nbttagcompound.getInteger("Metadata");
-         energy.value = nbttagcompound.getLong("Energy");
+         energy.value = Math.max(0, nbttagcompound.getLong("Energy"));
 
 	        NBTTagList nbttaglist = nbttagcompound.getTagList("Items", 10);
 	        this.inventoryStacks  = new ItemStack[getSizeInventory()];
@@ -196,7 +240,8 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
 			
 	        nbttagcompound.setByte("Facing", facing.value);
 	        nbttagcompound.setInteger("Metadata", blockMetadata);
-        nbttagcompound.setLong("Energy", energy.value);
+        // A transaction never resumes from disk, even if this injector loads before its core.
+        nbttagcompound.setLong("Energy", owner == null ? energy.value : 0L);
 
 	        NBTTagList nbttaglist = new NBTTagList();
 	        for (int i = 0; i < this.inventoryStacks.length; i++) {
@@ -214,6 +259,7 @@ public class TileCraftingInjector extends TileInventoryBase implements IEnergyRe
     public Packet getDescriptionPacket() {
         NBTTagCompound nbttagcompound = new NBTTagCompound();
         writeToNBT(nbttagcompound);
+        nbttagcompound.setLong("Energy", energy.value);
         return new S35PacketUpdateTileEntity(xCoord, yCoord, zCoord, 1, nbttagcompound);
     }
 

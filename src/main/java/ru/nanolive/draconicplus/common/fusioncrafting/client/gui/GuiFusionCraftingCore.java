@@ -12,6 +12,7 @@ import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.world.World;
 import ru.nanolive.draconicplus.common.fusioncrafting.BlockPos;
 import ru.nanolive.draconicplus.common.fusioncrafting.IFusionRecipe;
+import ru.nanolive.draconicplus.common.fusioncrafting.ITransactionalFusionRecipe;
 import ru.nanolive.draconicplus.common.fusioncrafting.OreDictHelper;
 import ru.nanolive.draconicplus.common.fusioncrafting.RecipeManager;
 import ru.nanolive.draconicplus.common.fusioncrafting.Vec3D;
@@ -105,7 +106,8 @@ public class GuiFusionCraftingCore extends GuiContainer {
         }
 
         if (currentRecipe != null) {
-            GuiHelper.drawStack2D(currentRecipe.getRecipeOutput(tile.getStackInCore(0)), mc, guiLeft + (xSize / 2) - 8, guiTop + 70, 16F);
+            ItemStack preview = preview();
+            if (preview != null) GuiHelper.drawStack2D(preview, mc, guiLeft + (xSize / 2) - 8, guiTop + 70, 16F);
             List ingredients = currentRecipe.getRecipeIngredients();
 
             int centerX = guiLeft + xSize / 2;
@@ -187,18 +189,13 @@ public class GuiFusionCraftingCore extends GuiContainer {
                 drawCenteredString(fontRendererObj, status + ": " + EnumChatFormatting.GOLD + ((int) (d * 100) + "%"), width / 2, guiTop + 95, state < 1000 ? 0x00FF00 : 0x00FFFF);
             }
 
-//            if (currentRecipe != null) {
-//                if (canCraft != null && !canCraft.equals("true")) {
-//                    if (canCraft.equals("tierLow")) {
-//                        GuiHelper.drawCenteredString(fontRendererObj, I18n.format("gui.fusionCrafting.tierLow.info"), guiLeft + (xSize / 2), guiTop + 95, 0xFF0000, false);
-//                    } else if (canCraft.equals("outputObstructed")) {
-//                        GuiHelper.drawCenteredString(fontRendererObj, I18n.format("gui.fusionCrafting.outputObstructed.info"), guiLeft + (xSize / 2), guiTop + 95, 0xAA00FF, false);
-//                    } else {
-//                        GuiHelper.drawCenteredString(fontRendererObj, I18n.format(canCraft), guiLeft + (xSize / 2), guiTop + 95, 0xFF0000, false);
-//                    }
-//                }
-//            }
         }
+    }
+
+    private ItemStack preview() {
+        ItemStack input = tile.getStackInCore(0);
+        if (input == null || tile.getStackInCore(1) != null || !"true".equals(canCraft)) return null;
+        return currentRecipe.getRecipeOutput(input);
     }
 
     @Override
@@ -207,6 +204,8 @@ public class GuiFusionCraftingCore extends GuiContainer {
         currentRecipe = RecipeManager.FUSION_REGISTRY.findRecipe(tile, player.worldObj, new BlockPos(tile.xCoord, tile.yCoord, tile.zCoord));
         if (currentRecipe != null) {
             canCraft = currentRecipe.canCraft(tile, player.worldObj, new BlockPos(tile.xCoord, tile.yCoord, tile.zCoord));
+        } else {
+            canCraft = RecipeManager.FUSION_REGISTRY.mismatch(tile);
         }
         
         startCrafting.enabled = startCrafting.visible = currentRecipe != null && canCraft != null && canCraft.equals("true") && !tile.craftingInProgress();
@@ -300,21 +299,24 @@ public class GuiFusionCraftingCore extends GuiContainer {
     protected void drawGuiContainerForegroundLayer(int mouseX, int mouseY) {
         super.drawGuiContainerForegroundLayer(mouseX, mouseY);
 
-        if (currentRecipe != null) {
-            if (canCraft != null && !canCraft.equals("true")) {
-                if (canCraft.equals("tierLow")) {
-                    GuiHelper.drawCenteredString(fontRendererObj, I18n.format("gui.fusionCrafting.tierLow.info"), (xSize / 2), 95, 0xAA00FF, false);
-                } else if (canCraft.equals("outputObstructed")) {
-                    GuiHelper.drawCenteredString(fontRendererObj, I18n.format("gui.fusionCrafting.outputObstructed.info"), (xSize / 2), 95, 0xAA00FF, false);
-                } else {
-
-                	GL11.glTranslatef(0, 0, 600);
-                    GuiHelper.drawColouredRect(5, 88, xSize - 10, 20, 0xFFFF0000);
-                    GuiHelper.drawColouredRect(6, 89, xSize - 12, 18, 0xFF000000);
-                    GuiHelper.drawCenteredSplitString(fontRendererObj, I18n.format(canCraft), (xSize / 2), 90, xSize - 10, 0xAA00FF, false);
-                    GL11.glTranslatef(0, 0, -600);
-                }
-            }
+        if (currentRecipe instanceof ITransactionalFusionRecipe) {
+            String label = ((ITransactionalFusionRecipe) currentRecipe).description();
+            long cost = currentRecipe.getIngredientEnergyCost();
+            int count = currentRecipe.getRecipeIngredients().size();
+            GuiHelper.drawCenteredString(fontRendererObj, label, xSize / 2, 15, 0xFFCC66, false);
+            GuiHelper.drawCenteredString(fontRendererObj, "T" + currentRecipe.getRecipeTier() + "  " + cost + " × " + count, xSize / 2, 46, 0x99FFFF, false);
+            GuiHelper.drawCenteredString(fontRendererObj, "= " + cost * count + " RF", xSize / 2, 57, 0x99FFFF, false);
+        }
+        if (canCraft == null || "true".equals(canCraft)) return;
+        if ("tierLow".equals(canCraft) || "outputObstructed".equals(canCraft)) {
+            GuiHelper.drawCenteredString(fontRendererObj, I18n.format("gui.fusionCrafting." + canCraft + ".info"),
+                    xSize / 2, 95, 0xAA00FF, false);
+        } else {
+            GL11.glTranslatef(0, 0, 600);
+            GuiHelper.drawColouredRect(5, 88, xSize - 10, 20, 0xFFFF0000);
+            GuiHelper.drawColouredRect(6, 89, xSize - 12, 18, 0xFF000000);
+            GuiHelper.drawCenteredSplitString(fontRendererObj, I18n.format(canCraft), xSize / 2, 90, xSize - 10, 0xFF99FF, false);
+            GL11.glTranslatef(0, 0, -600);
         }
     }
 
@@ -382,7 +384,7 @@ public class GuiFusionCraftingCore extends GuiContainer {
             }
 
             if (GuiHelper.isInRect(centerX - 8, guiTop + 70, 18, 18, mouseX, mouseY)){
-                ItemStack stack = currentRecipe.getRecipeOutput(tile.getStackInCore(0));
+                ItemStack stack = preview();
                 if (stack != null) {
                     renderToolTip(stack, mouseX, mouseY);
                 }

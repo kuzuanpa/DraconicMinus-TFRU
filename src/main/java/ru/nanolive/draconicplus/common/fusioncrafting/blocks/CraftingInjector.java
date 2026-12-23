@@ -118,6 +118,7 @@ public class CraftingInjector extends BlockDP implements ITileEntityProvider {
         }
 
         TileCraftingInjector craftingPedestal = (TileCraftingInjector)tile;
+        if (craftingPedestal.isInventoryLocked()) return true;
 
         if (craftingPedestal.getStackInSlot(0) != null){
             if (player.getHeldItem() == null){

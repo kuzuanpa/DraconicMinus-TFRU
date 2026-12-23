@@ -11,7 +11,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraftforge.common.DimensionManager;
+import ru.nanolive.draconicplus.common.fusioncrafting.container.ContainerFusionCraftingCore;
 import ru.nanolive.draconicplus.common.fusioncrafting.BlockPos;
 import ru.nanolive.draconicplus.common.fusioncrafting.tiles.TileInventoryBase;
 import ru.nanolive.draconicplus.network.AbstractMessage;
@@ -205,8 +205,9 @@ public class PacketTileMessage extends AbstractMessage.AbstractServerMessage<Pac
 
 	@Override
 	protected void process(EntityPlayer player, Side side) {
-        TileEntity tile = DimensionManager.getWorld(dimID).getTileEntity(tilePos.x,tilePos.y,tilePos.z);
-        if (tile instanceof TileInventoryBase) {
+        if (dimID != player.dimension || !(player.openContainer instanceof ContainerFusionCraftingCore)) return;
+        TileEntity tile = ((ContainerFusionCraftingCore) player.openContainer).tile;
+        if (tile != null && tile.xCoord == tilePos.x && tile.yCoord == tilePos.y && tile.zCoord == tilePos.z) {
             ((TileInventoryBase) tile).receivePacketFromClient(this, (EntityPlayerMP) player);
         }
 	}

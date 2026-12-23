@@ -25,7 +25,7 @@ apply plugin: 'forge'
 sourceCompatibility = '1.8'
 targetCompatibility = '1.8'
 
-version = "1.4"
+version = "1.5"
 group= "com.yourname.modid"
 archivesBaseName = "DraconicMinus-TFRU"
 
@@ -69,7 +69,7 @@ dependencies {
     implementation "codechicken:NotEnoughItems:1.7.10-1.0.5.120:dev"
 
     // TFRU-series dependencies (pulled from the local maven repository)
-    implementation "cn.kuzuanpa:Draconic-Evolution-TFRU:1.0.3:dev"
+    implementation "cn.kuzuanpa:Draconic-Evolution-TFRU:1.0.6:dev"
 }
 
 // This task creates a .jar file containing a deobfuscated version of this mod, for other developers to use in a development environment.

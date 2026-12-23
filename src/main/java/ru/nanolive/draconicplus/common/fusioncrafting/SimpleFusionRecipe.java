@@ -2,7 +2,6 @@ package ru.nanolive.draconicplus.common.fusioncrafting;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
-import ru.nanolive.draconicplus.common.fusioncrafting.tiles.TileFusionCraftingCore;
 
 import javax.annotation.Nullable;
 
@@ -60,7 +59,6 @@ public class SimpleFusionRecipe implements IFusionRecipe {
 
     @Override
     public boolean matches(IFusionCraftingInventory inventory, World world, BlockPos pos) {
-    	TileFusionCraftingCore.updateInjectors(world, pos);
         List<ICraftingInjector> pedestals = new ArrayList<ICraftingInjector>();
         pedestals.addAll(inventory.getInjectors());
         //Check the catalyst for this recipe

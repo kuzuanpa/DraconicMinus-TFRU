@@ -30,6 +30,8 @@ import ru.nanolive.draconicplus.common.fusioncrafting.BlockPos;
 import ru.nanolive.draconicplus.common.fusioncrafting.ICraftingInjector;
 import ru.nanolive.draconicplus.common.fusioncrafting.IFusionCraftingInventory;
 import ru.nanolive.draconicplus.common.fusioncrafting.IFusionRecipe;
+import ru.nanolive.draconicplus.common.fusioncrafting.ITransactionalFusionRecipe;
+import ru.nanolive.draconicplus.common.fusioncrafting.container.ContainerFusionCraftingCore;
 import ru.nanolive.draconicplus.common.fusioncrafting.RecipeManager;
 import ru.nanolive.draconicplus.common.fusioncrafting.Vec3D;
 import ru.nanolive.draconicplus.common.fusioncrafting.client.render.ResourceHelperDP;
@@ -57,6 +59,9 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
     public final SyncableShort craftingStage = new SyncableShort((short) 0, true, false, false);
     public IFusionRecipe activeRecipe = null;
 
+    private FusionSession session;
+    private volatile EntityPlayerMP startRequestedBy;
+
     public int coolingTime = 0;
     @SideOnly(Side.CLIENT)
     public LinkedList<EffectTrackerFusionCrafting> effects;
@@ -77,6 +82,12 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
     @Override
     public void updateEntity() {
         if (!worldObj.isRemote) {
+            EntityPlayerMP player = startRequestedBy;
+            startRequestedBy = null;
+            if (player != null && player.openContainer instanceof ContainerFusionCraftingCore
+                    && ((ContainerFusionCraftingCore) player.openContainer).tile == this && isUseableByPlayer(player)) {
+                attemptStartCrafting();
+            }
             detectAndSendChanges();
         }
         //LogHelper.info("- " + isCrafting);
@@ -92,6 +103,11 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
         //Update Crafting
         if (isCrafting.value && !worldObj.isRemote) {
 
+            if (session != null) {
+                tickTransaction();
+                return;
+            }
+
             for (ICraftingInjector pedestal : pedestals) {
                 if (((TileEntity) pedestal).isInvalid()) {
                     invalidateCrafting();
@@ -99,7 +115,9 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
                 }
             }
 
-            if (activeRecipe == null || !activeRecipe.matches(this, worldObj, new BlockPos(this.xCoord, this.yCoord, this.zCoord)) || activeRecipe.canCraft(this, worldObj, new BlockPos(this.xCoord, this.yCoord, this.zCoord)) == null || !activeRecipe.canCraft(this, worldObj, new BlockPos(this.xCoord, this.yCoord, this.zCoord)).equals("true")) {
+            BlockPos pos = new BlockPos(xCoord, yCoord, zCoord);
+            if (activeRecipe == null || activeRecipe instanceof ITransactionalFusionRecipe
+                    || !activeRecipe.matches(this, worldObj, pos) || !"true".equals(activeRecipe.canCraft(this, worldObj, pos))) {
                 invalidateCrafting();
                 return;
             }
@@ -151,23 +169,80 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
     }
 
     public void attemptStartCrafting() {
-        if(coolingTime>0)return;
-        updateInjectors(worldObj, new BlockPos(this.xCoord, this.yCoord, this.zCoord));
-        activeRecipe = RecipeManager.FUSION_REGISTRY.findRecipe(this, worldObj, new BlockPos(this.xCoord, this.yCoord, this.zCoord));
-
-        if (activeRecipe != null && activeRecipe.canCraft(this, worldObj, new BlockPos(this.xCoord, this.yCoord, this.zCoord)) != null && activeRecipe.canCraft(this, worldObj, new BlockPos(this.xCoord, this.yCoord, this.zCoord)).equals("true")) {
-            isCrafting.value = true;
-        } else {
+        if (worldObj.isRemote || isInvalid() || coolingTime > 0 || isCrafting.value || session != null) return;
+        BlockPos pos = new BlockPos(xCoord, yCoord, zCoord);
+        activeRecipe = RecipeManager.FUSION_REGISTRY.findRecipe(this, worldObj, pos);
+        if (activeRecipe == null || !"true".equals(activeRecipe.canCraft(this, worldObj, pos))) {
             activeRecipe = null;
+            return;
+        }
+        if (activeRecipe instanceof ITransactionalFusionRecipe) {
+            session = new FusionSession(this, (ITransactionalFusionRecipe) activeRecipe);
+            if (!session.begin()) {
+                invalidateCrafting();
+                return;
+            }
+        }
+        craftingStage.value = 0;
+        isCrafting.value = true;
+        if (session != null) worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
+    }
+
+    private void tickTransaction() {
+        if (!session.valid()) {
+            invalidateCrafting();
+            return;
+        }
+        int progress = session.chargeProgress();
+        if (progress < 1000 || craftingStage.value < 1000) craftingStage.value = (short) progress;
+        else if (craftingStage.value < 2000) craftingStage.value += 2;
+        else finishTransaction((ITransactionalFusionRecipe) activeRecipe);
+    }
+
+    public boolean finishTransaction(ITransactionalFusionRecipe recipe) {
+        if (worldObj.isRemote || session == null || activeRecipe != recipe || !isCrafting.value || craftingStage.value < 2000) return false;
+        try {
+            BlockPos pos = new BlockPos(xCoord, yCoord, zCoord);
+            if (!recipe.matches(this, worldObj, pos) || !"true".equals(recipe.canCraft(this, worldObj, pos))
+                    || !session.commit()) return false;
+            coolingTime = 20;
+            return true;
+        } finally {
+            invalidateCrafting();
         }
     }
 
-    private void invalidateCrafting() {
+    void invalidateCrafting() {
+        if (session != null) {
+            session.close();
+            session = null;
+        }
         isCrafting.value = false;
         activeRecipe = null;
         craftingStage.value = 0;
         pedestals.clear();
+        if (!isInvalid() && worldObj != null && !worldObj.isRemote && worldObj.blockExists(xCoord, yCoord, zCoord)) {
+            worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
+        }
     }
+
+    @Override
+    public void onChunkUnload() {
+        startRequestedBy = null;
+        invalidateCrafting();
+        super.onChunkUnload();
+    }
+
+    @Override
+    public void invalidate() {
+        invalidateCrafting();
+        super.invalidate();
+    }
+
+    private boolean clientLocked;
+
+    @Override
+    public boolean isInventoryLocked() { return session != null || (clientLocked && isCrafting.value); }
 
     public static double getDistanceAtoB(double x1, double y1, double z1, double x2, double y2, double z2) {
         double dx = x1 - x2;
@@ -189,7 +264,7 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
     	TileFusionCraftingCore tileF = (TileFusionCraftingCore) world.getTileEntity(pos.x, pos.y, pos.z);
     	
     	
-        if (tileF.isCrafting.value) {
+        if (tileF.isCrafting.value || tileF.session != null) {
             return;
         }
 
@@ -205,6 +280,7 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
         positions.addAll(Lists.newArrayList(BlockPos.getAllInBox(pos.add(-1, -1, -range), pos.add(1, 1, range))));
 
         for (BlockPos checkPos : positions) {
+            if (!world.blockExists(checkPos.x, checkPos.y, checkPos.z)) continue;
             TileEntity tile = world.getTileEntity(checkPos.x, checkPos.y, checkPos.z);
             
             if (tile instanceof ICraftingInjector) {
@@ -227,7 +303,7 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
 
     @Override
     public void receivePacketFromClient(PacketTileMessage packet, EntityPlayerMP player) {
-        attemptStartCrafting();
+        if (!isCrafting.value && coolingTime == 0) startRequestedBy = player;
     }
 
     @Override
@@ -266,7 +342,7 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
 
 	@Override
 	public int[] getAccessibleSlotsFromSide(int side) {
-		return new int[]{0, 1};
+		return isInventoryLocked() ? new int[0] : new int[]{0, 1};
 	}
 
 	@Override
@@ -276,7 +352,7 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
     
     @Override
     public boolean canInsertItem(int index, ItemStack itemStackIn, int direction) {
-        return index == 0;
+        return index == 0 && !isInventoryLocked();
     }
 
     @Override
@@ -320,12 +396,21 @@ public class TileFusionCraftingCore extends TileInventoryBase implements IFusion
    public Packet getDescriptionPacket() {
        NBTTagCompound nbttagcompound = new NBTTagCompound();
        writeToNBT(nbttagcompound);
+       // Players opening an in-progress core missed the original start packet.
+       // These fields belong to the client description only, never to a resumable disk transaction.
+       nbttagcompound.setBoolean("Crafting", isCrafting.value);
+       nbttagcompound.setShort("Stage", craftingStage.value);
+       nbttagcompound.setBoolean("Locked", session != null);
        return new S35PacketUpdateTileEntity(xCoord, yCoord, zCoord, 1, nbttagcompound);
    }
 
    @Override
    public void onDataPacket(NetworkManager net, S35PacketUpdateTileEntity pkt) {
-       readFromNBT(pkt.func_148857_g());
+       NBTTagCompound data = pkt.func_148857_g();
+       readFromNBT(data);
+       isCrafting.value = data.getBoolean("Crafting");
+       craftingStage.value = data.getShort("Stage");
+       clientLocked = data.getBoolean("Locked");
    }
     
     //endregion
